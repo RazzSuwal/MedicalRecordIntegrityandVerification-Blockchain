@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MedChain Node - Configure</title>
+    <link rel="stylesheet" href="/static/vendor/bootstrap/css/bootstrap.min.css">
+    <link rel="stylesheet" href="/static/vendor/DataTables/css/datatables.min.css">
+    <link rel="stylesheet" href="/static/vendor/font-awesome/font-awesome.min.css">
+    <style>
+        :root { --mc: #0f766e; --mc-dark: #115e59; }
+        body { padding-top: 72px; background: #f4f7f9; }
+        .navbar { background: linear-gradient(90deg, #0f766e, #0e7490) !important; }
+        .navbar-brand .fa { margin-right: 8px; }
+        .page-head { text-align: center; margin: 24px 0 16px; }
+        .page-head h3 { color: #134e4a; font-weight: 600; }
+        .panel { background: #fff; border: 1px solid #e3e8ee; border-radius: 10px; padding: 24px; box-shadow: 0 1px 3px rgba(0,0,0,.05); margin-bottom: 24px; }
+        .panel h5 { color: #134e4a; font-weight: 600; }
+        .btn-med { background: var(--mc); border-color: var(--mc); color: #fff; }
+        .btn-med:hover { background: var(--mc-dark); border-color: var(--mc-dark); color: #fff; }
+        .mono { font-family: Menlo, Consolas, monospace; font-size: .8rem; word-break: break-all; }
+        .hint { background: #f0fdfa; border-left: 4px solid var(--mc); border-radius: 6px; padding: 10px 14px; font-size: .9rem; }
+    </style>
+</head>
+<body>
+    <nav class="navbar navbar-expand-lg navbar-dark fixed-top">
+        <div class="container">
+            <a href="/" class="navbar-brand"><i class="fa fa-hospital-o"></i>MedChain Node</a>
+            <button class="navbar-toggler" type="button" data-toggle="collapse" data-target="#main_nav">
+                <span class="navbar-toggler-icon"></span>
+            </button>
+            <div class="collapse navbar-collapse" id="main_nav">
+                <ul class="navbar-nav ml-auto">
+                    <li class="nav-item"><a href="/" class="nav-link">Dashboard</a></li>
+                    <li class="nav-item active"><a href="/configure" class="nav-link">Configure</a></li>
+                </ul>
+            </div>
+        </div>
+    </nav>
+
+    <div class="container">
+        <div class="page-head">
+            <h3><i class="fa fa-cog"></i> Network Configuration</h3>
+            <p class="text-muted">This is a private (permissioned) network. Only registered hospitals, labs and doctors can issue records.</p>
+        </div>
+
+        <div class="alert alert-danger" id="config_alert" style="display:none"></div>
+        <div class="alert alert-success" id="config_success" style="display:none"></div>
+
+        <!-- Authorized issuers -->
+        <div class="panel">
+            <h5><i class="fa fa-id-badge"></i> Authorized issuers</h5>
+            <div class="hint mb-3">
+                Paste the public key of a doctor, hospital or lab to allow it to issue records on this network.
+                Records signed by any other key are rejected.
+            </div>
+            <form id="issuer_form" onsubmit="return false;">
+                <div class="form-group">
+                    <label for="issuer_public_key">Issuer Public Key</label>
+                    <textarea name="issuer_public_key" id="issuer_public_key" rows="3" class="form-control mono"></textarea>
+                </div>
+                <div class="text-center">
+                    <button type="button" id="add_issuer_button" class="btn btn-med btn-lg"><i class="fa fa-plus"></i> Authorize Issuer</button>
+                </div>
+            </form>
+            <hr>
+            <h6>Currently authorized</h6>
+            <div id="list_issuers"></div>
+        </div>
+
+        <!-- Peer nodes -->
+        <div class="panel">
+            <h5><i class="fa fa-sitemap"></i> Peer nodes</h5>
+            <div class="hint mb-3">
+                Enter other hospital or lab node addresses separated by commas, for example <span class="mono">127.0.0.1:5002, 127.0.0.1:5003</span>.
+                This node can retrieve and verify the blockchain from them.
+            </div>
+            <form id="node_form" onsubmit="return false;">
+                <div class="form-group row">
+                    <label for="nodes" class="col-sm-2 col-form-label">Node URLs</label>
+                    <div class="col-sm-10">
+                        <input type="text" name="nodes" id="nodes" class="form-control">
+                    </div>
+                </div>
+                <div class="text-center">
+                    <button type="button" id="add_node_button" class="btn btn-med btn-lg"><i class="fa fa-plus"></i> Add Node</button>
+                </div>
+            </form>
+            <hr>
+            <h6>This node can retrieve blockchain data from:</h6>
+            <div id="list_nodes"></div>
+        </div>
+    </div>
+
+    <script src="/static/vendor/jquery/jquery.min.js"></script>
+    <script src="/static/vendor/bootstrap/js/bootstrap.bundle.min.js"></script>
+    <script src="/static/vendor/DataTables/js/datatables.min.js"></script>
+    <script src="/static/vendor/DataTables/js/ellipsis.js"></script>
+    <script>
+        function errorMessage(xhr) {
+            if (xhr.responseJSON && xhr.responseJSON.message) { return xhr.responseJSON.message; }
+            return 'Request failed. Is the node running?';
+        }
+
+        function showEmpty(container, text) {
+            container.empty().append($('<p class="text-muted mb-0">').text(text));
+        }
+
+        function loadIssuers() {
+            $.ajax({
+                url: '/issuers/get',
+                type: 'GET',
+                success: function (response) {
+                    var box = $('#list_issuers').empty();
+                    if (!response['issuers'].length) {
+                        showEmpty(box, 'No issuers authorized yet.');
+                        return;
+                    }
+                    var list = $('<ul class="list-group">');
+                    $.each(response['issuers'], function (i, key) {
+                        list.append($('<li class="list-group-item mono">').text(key));
+                    });
+                    box.append(list);
+                },
+                error: function (xhr) {
+                    $('#config_alert').text(errorMessage(xhr)).show();
+                }
+            });
+        }
+
+        function loadNodes() {
+            $.ajax({
+                url: '/nodes/get',
+                type: 'GET',
+                success: function (response) {
+                    var box = $('#list_nodes').empty();
+                    if (!response['nodes'].length) {
+                        showEmpty(box, 'No peer nodes added yet.');
+                        return;
+                    }
+                    var list = $('<ul class="list-group">');
+                    $.each(response['nodes'], function (i, node) {
+                        var link = $('<a target="_blank" rel="noopener">').attr('href', 'http://' + node).text(node);
+                        list.append($('<li class="list-group-item">').append(link));
+                    });
+                    box.append(list);
+                },
+                error: function (xhr) {
+                    $('#config_alert').text(errorMessage(xhr)).show();
+                }
+            });
+        }
+
+        $(function () {
+            loadIssuers();
+            loadNodes();
+
+            $('#add_issuer_button').click(function () {
+                $('#config_alert').hide();
+                $('#config_success').hide();
+                var key = $('#issuer_public_key').val().trim();
+                if (!key) {
+                    $('#config_alert').text('Paste an issuer public key first.').show();
+                    return;
+                }
+                $.ajax({
+                    url: '/issuers/register',
+                    type: 'POST',
+                    dataType: 'json',
+                    data: { issuer_public_key: key },
+                    success: function (response) {
+                        $('#issuer_public_key').val('');
+                        $('#config_success').text(response['message']).show();
+                        loadIssuers();
+                    },
+                    error: function (xhr) {
+                        $('#config_alert').text(errorMessage(xhr)).show();
+                    }
+                });
+            });
+
+            $('#add_node_button').click(function () {
+                $('#config_alert').hide();
+                $('#config_success').hide();
+                $.ajax({
+                    url: '/nodes/register',
+                    type: 'POST',
+                    dataType: 'json',
+                    data: $('#node_form').serialize(),
+                    success: function (response) {
+                        $('#nodes').val('');
+                        $('#config_success').text(response['message']).show();
+                        loadNodes();
+                    },
+                    error: function (xhr) {
+                        $('#config_alert').text(errorMessage(xhr)).show();
+                    }
+                });
+            });
+        });
+    </script>
+</body>
+</html>

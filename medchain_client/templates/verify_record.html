@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MedChain - Verify Record</title>
+    <link rel="stylesheet" href="/static/vendor/bootstrap/css/bootstrap.min.css">
+    <link rel="stylesheet" href="/static/vendor/DataTables/css/datatables.min.css">
+    <link rel="stylesheet" href="/static/vendor/font-awesome/font-awesome.min.css">
+    <style>
+        :root { --mc: #0f766e; --mc-dark: #115e59; }
+        body { padding-top: 72px; background: #f4f7f9; }
+        .navbar { background: linear-gradient(90deg, #0f766e, #0e7490) !important; }
+        .navbar-brand .fa { margin-right: 8px; }
+        .page-head { text-align: center; margin: 24px 0 16px; }
+        .page-head h3 { color: #134e4a; font-weight: 600; }
+        .panel { background: #fff; border: 1px solid #e3e8ee; border-radius: 10px; padding: 24px; box-shadow: 0 1px 3px rgba(0,0,0,.05); margin-bottom: 24px; }
+        .btn-med { background: var(--mc); border-color: var(--mc); color: #fff; }
+        .btn-med:hover { background: var(--mc-dark); border-color: var(--mc-dark); color: #fff; }
+        .mono { font-family: Menlo, Consolas, monospace; font-size: .8rem; word-break: break-all; }
+        .result-box { border-left: 6px solid #adb5bd; }
+        .result-box.ok { border-left-color: #28a745; background: #f3fbf5; }
+        .result-box.pending { border-left-color: #ffc107; background: #fffbea; }
+        .result-box.bad { border-left-color: #dc3545; background: #fdf3f4; }
+        .result-icon { font-size: 3rem; margin-right: 18px; }
+    </style>
+</head>
+<body>
+    <nav class="navbar navbar-expand-lg navbar-dark fixed-top">
+        <div class="container">
+            <a href="/" class="navbar-brand"><i class="fa fa-heartbeat"></i>MedChain</a>
+            <button class="navbar-toggler" type="button" data-toggle="collapse" data-target="#main_nav">
+                <span class="navbar-toggler-icon"></span>
+            </button>
+            <div class="collapse navbar-collapse" id="main_nav">
+                <ul class="navbar-nav ml-auto">
+                    <li class="nav-item"><a href="/" class="nav-link">Key Wallet</a></li>
+                    <li class="nav-item"><a href="/issue/record" class="nav-link">Issue Record</a></li>
+                    <li class="nav-item active"><a href="/verify/record" class="nav-link">Verify Record</a></li>
+                    <li class="nav-item"><a href="/view/records" class="nav-link">View Records</a></li>
+                </ul>
+            </div>
+        </div>
+    </nav>
+
+    <div class="container">
+        <div class="page-head">
+            <h3><i class="fa fa-shield"></i> Verify Medical Record</h3>
+            <p class="text-muted">Upload a record file to check whether it is authentic and unchanged. Even a one-character edit produces a different fingerprint.</p>
+        </div>
+
+        <div class="alert alert-danger" id="verify_alert" style="display:none"></div>
+
+        <div class="panel">
+            <div class="form-group row">
+                <label class="col-sm-3 col-form-label">Blockchain Node URL</label>
+                <div class="col-sm-9">
+                    <input type="text" id="node_url" class="form-control" value="http://127.0.0.1:5001">
+                </div>
+            </div>
+            <div class="form-group row">
+                <label class="col-sm-3 col-form-label">Medical Record File</label>
+                <div class="col-sm-9">
+                    <input type="file" id="record_file" class="form-control-file">
+                </div>
+            </div>
+            <div class="form-group row">
+                <label class="col-sm-3 col-form-label">Record Hash (SHA-256)<br><small class="text-muted">Or paste a hash</small></label>
+                <div class="col-sm-9">
+                    <input type="text" id="record_hash" class="form-control mono" placeholder="Choose a file, or paste a 64-character hash">
+                </div>
+            </div>
+            <div class="text-center">
+                <button type="button" id="verify_record" class="btn btn-med btn-lg"><i class="fa fa-search"></i> Verify Record</button>
+            </div>
+        </div>
+
+        <div class="panel result-box" id="result" style="display:none">
+            <div class="d-flex align-items-center">
+                <i id="result_icon" class="fa result-icon"></i>
+                <div>
+                    <h4 id="result_title" class="mb-1"></h4>
+                    <p id="result_message" class="mb-0"></p>
+                </div>
+            </div>
+            <table class="table table-sm mt-3 mb-0" id="result_details" style="display:none">
+                <tbody>
+                    <tr><th style="width:30%">Status</th><td id="d_status"></td></tr>
+                    <tr><th>Block Number</th><td id="d_block"></td></tr>
+                    <tr><th>Record Type</th><td id="d_type"></td></tr>
+                    <tr><th>Issued At</th><td id="d_time"></td></tr>
+                    <tr><th>Issuer Public Key</th><td id="d_issuer" class="mono"></td></tr>
+                    <tr><th>Patient Public Key</th><td id="d_patient" class="mono"></td></tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <script src="/static/vendor/jquery/jquery.min.js"></script>
+    <script src="/static/vendor/bootstrap/js/bootstrap.bundle.min.js"></script>
+    <script src="/static/vendor/DataTables/js/datatables.min.js"></script>
+    <script src="/static/vendor/DataTables/js/ellipsis.js"></script>
+    <script>
+        function nodeUrl() {
+            return $('#node_url').val().trim().replace(/\/+$/, '');
+        }
+
+        function errorMessage(xhr) {
+            if (xhr.responseJSON && xhr.responseJSON.message) { return xhr.responseJSON.message; }
+            return 'Request failed. Check that the servers are running and the node URL is correct.';
+        }
+
+        function prettyType(type) {
+            return type ? type.replace(/_/g, ' ').replace(/\b\w/g, function (c) { return c.toUpperCase(); }) : '';
+        }
+
+        function formatTime(seconds) {
+            var options = { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' };
+            return new Date(seconds * 1000).toLocaleString('en-US', options);
+        }
+
+        function showResult(kind, icon, iconColor, title, message) {
+            $('#result').removeClass('ok pending bad').addClass(kind).show();
+            $('#result_icon').attr('class', 'fa result-icon ' + icon + ' ' + iconColor);
+            $('#result_title').text(title);
+            $('#result_message').text(message);
+        }
+
+        $(function () {
+            // Hash the file as soon as it is chosen
+            $('#record_file').change(function () {
+                var file = this.files[0];
+                if (!file) { return; }
+                var formData = new FormData();
+                formData.append('record_file', file);
+                $('#record_hash').val('Calculating...');
+                $('#result').hide();
+                $.ajax({
+                    url: '/hash/file',
+                    type: 'POST',
+                    data: formData,
+                    processData: false,
+                    contentType: false,
+                    dataType: 'json',
+                    success: function (response) {
+                        $('#record_hash').val(response['record_hash']);
+                    },
+                    error: function (xhr) {
+                        $('#record_hash').val('');
+                        $('#verify_alert').text(errorMessage(xhr)).show();
+                    }
+                });
+            });
+
+            $('#verify_record').click(function () {
+                $('#verify_alert').hide();
+                $('#result').hide();
+                var hash = $('#record_hash').val().trim();
+                if (!hash) {
+                    $('#verify_alert').text('Choose a file or paste a record hash first.').show();
+                    return;
+                }
+                $.ajax({
+                    url: nodeUrl() + '/records/verify',
+                    type: 'POST',
+                    dataType: 'json',
+                    data: { record_hash: hash },
+                    success: function (r) {
+                        if (r['status'] === 'confirmed') {
+                            showResult('ok', 'fa-check-circle', 'text-success', 'Authentic and unchanged', r['message']);
+                        } else if (r['status'] === 'pending') {
+                            showResult('pending', 'fa-clock-o', 'text-warning', 'Registered, waiting for a block', r['message']);
+                        } else {
+                            showResult('bad', 'fa-times-circle', 'text-danger', 'No match found', r['message']);
+                            $('#result_details').hide();
+                            return;
+                        }
+                        $('#d_status').text(r['status']);
+                        $('#d_block').text(r['block_number'] === null ? 'Not mined yet' : r['block_number']);
+                        $('#d_type').text(prettyType(r['record_type']));
+                        $('#d_time').text(formatTime(r['issued_at']));
+                        $('#d_issuer').text(r['issuer_public_key']);
+                        $('#d_patient').text(r['patient_public_key']);
+                        $('#result_details').show();
+                    },
+                    error: function (xhr) {
+                        $('#verify_alert').text(errorMessage(xhr)).show();
+                    }
+                });
+            });
+        });
+    </script>
+</body>
+</html>

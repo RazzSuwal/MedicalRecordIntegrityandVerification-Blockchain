@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MedChain - View Records</title>
+    <link rel="stylesheet" href="/static/vendor/bootstrap/css/bootstrap.min.css">
+    <link rel="stylesheet" href="/static/vendor/DataTables/css/datatables.min.css">
+    <link rel="stylesheet" href="/static/vendor/font-awesome/font-awesome.min.css">
+    <style>
+        :root { --mc: #0f766e; --mc-dark: #115e59; }
+        body { padding-top: 72px; background: #f4f7f9; }
+        .navbar { background: linear-gradient(90deg, #0f766e, #0e7490) !important; }
+        .navbar-brand .fa { margin-right: 8px; }
+        .page-head { text-align: center; margin: 24px 0 16px; }
+        .page-head h3 { color: #134e4a; font-weight: 600; }
+        .panel { background: #fff; border: 1px solid #e3e8ee; border-radius: 10px; padding: 24px; box-shadow: 0 1px 3px rgba(0,0,0,.05); margin-bottom: 24px; }
+        .btn-med { background: var(--mc); border-color: var(--mc); color: #fff; }
+        .btn-med:hover { background: var(--mc-dark); border-color: var(--mc-dark); color: #fff; }
+        .mono { font-family: Menlo, Consolas, monospace; font-size: .8rem; word-break: break-all; }
+    </style>
+</head>
+<body>
+    <nav class="navbar navbar-expand-lg navbar-dark fixed-top">
+        <div class="container">
+            <a href="/" class="navbar-brand"><i class="fa fa-heartbeat"></i>MedChain</a>
+            <button class="navbar-toggler" type="button" data-toggle="collapse" data-target="#main_nav">
+                <span class="navbar-toggler-icon"></span>
+            </button>
+            <div class="collapse navbar-collapse" id="main_nav">
+                <ul class="navbar-nav ml-auto">
+                    <li class="nav-item"><a href="/" class="nav-link">Key Wallet</a></li>
+                    <li class="nav-item"><a href="/issue/record" class="nav-link">Issue Record</a></li>
+                    <li class="nav-item"><a href="/verify/record" class="nav-link">Verify Record</a></li>
+                    <li class="nav-item active"><a href="/view/records" class="nav-link">View Records</a></li>
+                </ul>
+            </div>
+        </div>
+    </nav>
+
+    <div class="container">
+        <div class="page-head">
+            <h3><i class="fa fa-list-alt"></i> View Medical Records</h3>
+            <p class="text-muted">See every record fingerprint on the blockchain, or enter a patient's public key to see only that patient's records.</p>
+        </div>
+
+        <div class="alert alert-danger" id="view_alert" style="display:none"></div>
+
+        <div class="panel">
+            <div class="form-group row">
+                <label class="col-sm-3 col-form-label">Blockchain Node URL</label>
+                <div class="col-sm-9">
+                    <input type="text" id="node_url" class="form-control" value="http://127.0.0.1:5001">
+                </div>
+            </div>
+            <div class="form-group row">
+                <label class="col-sm-3 col-form-label">Patient Public Key<br><small class="text-muted">Optional filter</small></label>
+                <div class="col-sm-9">
+                    <input type="text" id="patient_public_key" class="form-control mono" placeholder="Leave empty to show all records">
+                </div>
+            </div>
+            <div class="text-center">
+                <button type="button" id="view_records" class="btn btn-med btn-lg"><i class="fa fa-list"></i> View Records</button>
+                <button type="button" id="check_chain" class="btn btn-outline-secondary btn-lg"><i class="fa fa-check-square-o"></i> Check Chain Integrity</button>
+            </div>
+            <div class="text-center mt-3">
+                <span id="chain_status" class="badge badge-pill" style="display:none"></span>
+            </div>
+        </div>
+
+        <div class="panel">
+            <table id="records_table" class="table table-striped table-bordered" cellspacing="0" width="100%"></table>
+        </div>
+    </div>
+
+    <script src="/static/vendor/jquery/jquery.min.js"></script>
+    <script src="/static/vendor/bootstrap/js/bootstrap.bundle.min.js"></script>
+    <script src="/static/vendor/DataTables/js/datatables.min.js"></script>
+    <script src="/static/vendor/DataTables/js/ellipsis.js"></script>
+    <script>
+        function nodeUrl() {
+            return $('#node_url').val().trim().replace(/\/+$/, '');
+        }
+
+        function errorMessage(xhr) {
+            if (xhr.responseJSON && xhr.responseJSON.message) { return xhr.responseJSON.message; }
+            return 'Request failed. Check that the node is running and the node URL is correct.';
+        }
+
+        function prettyType(type) {
+            return type ? type.replace(/_/g, ' ').replace(/\b\w/g, function (c) { return c.toUpperCase(); }) : '';
+        }
+
+        function formatTime(seconds) {
+            var options = { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' };
+            return new Date(seconds * 1000).toLocaleString('en-US', options);
+        }
+
+        function drawTable(rows) {
+            $('#records_table').DataTable({
+                destroy: true,
+                data: rows,
+                columns: [{ title: '#' },
+                          { title: 'Patient Public Key' },
+                          { title: 'Issuer Public Key' },
+                          { title: 'Record Type' },
+                          { title: 'Record Hash (SHA-256)' },
+                          { title: 'Issued At' },
+                          { title: 'Block' }],
+                columnDefs: [{ targets: [1, 2, 4], render: $.fn.dataTable.render.ellipsis(20) }]
+            });
+        }
+
+        $(function () {
+            drawTable([]);
+
+            $('#view_records').click(function () {
+                $('#view_alert').hide();
+                var patientKey = $('#patient_public_key').val().trim();
+                var rows = [];
+
+                if (patientKey) {
+                    // Records for one patient
+                    $.ajax({
+                        url: nodeUrl() + '/records/patient',
+                        type: 'POST',
+                        dataType: 'json',
+                        data: { patient_public_key: patientKey },
+                        success: function (response) {
+                            $.each(response['records'], function (i, rec) {
+                                rows.push([i + 1, patientKey, rec['issuer_public_key'], prettyType(rec['record_type']),
+                                           rec['record_hash'], formatTime(rec['issued_at']), rec['block_number']]);
+                            });
+                            drawTable(rows);
+                        },
+                        error: function (xhr) {
+                            $('#view_alert').text(errorMessage(xhr)).show();
+                        }
+                    });
+                } else {
+                    // Every record on the chain
+                    $.ajax({
+                        url: nodeUrl() + '/chain',
+                        type: 'GET',
+                        success: function (response) {
+                            var count = 1;
+                            $.each(response['chain'], function (i, block) {
+                                $.each(block['transactions'], function (j, tx) {
+                                    rows.push([count, tx['patient_public_key'], tx['issuer_public_key'], prettyType(tx['record_type']),
+                                               tx['record_hash'], formatTime(tx['timestamp']), block['block_number']]);
+                                    count += 1;
+                                });
+                            });
+                            drawTable(rows);
+                        },
+                        error: function (xhr) {
+                            $('#view_alert').text(errorMessage(xhr)).show();
+                        }
+                    });
+                }
+            });
+
+            $('#check_chain').click(function () {
+                $('#view_alert').hide();
+                $.ajax({
+                    url: nodeUrl() + '/chain/validate',
+                    type: 'GET',
+                    success: function (response) {
+                        var badge = $('#chain_status').show();
+                        if (response['valid']) {
+                            badge.attr('class', 'badge badge-pill badge-success').text('Chain is valid (' + response['length'] + ' blocks). No tampering detected.');
+                        } else {
+                            badge.attr('class', 'badge badge-pill badge-danger').text('Chain is INVALID. Tampering detected.');
+                        }
+                    },
+                    error: function (xhr) {
+                        $('#view_alert').text(errorMessage(xhr)).show();
+                    }
+                });
+            });
+        });
+    </script>
+</body>
+</html>

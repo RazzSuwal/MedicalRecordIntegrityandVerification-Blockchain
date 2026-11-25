@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MedChain Node - Dashboard</title>
+    <link rel="stylesheet" href="/static/vendor/bootstrap/css/bootstrap.min.css">
+    <link rel="stylesheet" href="/static/vendor/DataTables/css/datatables.min.css">
+    <link rel="stylesheet" href="/static/vendor/font-awesome/font-awesome.min.css">
+    <style>
+        :root { --mc: #0f766e; --mc-dark: #115e59; }
+        body { padding-top: 72px; background: #f4f7f9; }
+        .navbar { background: linear-gradient(90deg, #0f766e, #0e7490) !important; }
+        .navbar-brand .fa { margin-right: 8px; }
+        .page-head { text-align: center; margin: 24px 0 16px; }
+        .page-head h3 { color: #134e4a; font-weight: 600; }
+        .panel { background: #fff; border: 1px solid #e3e8ee; border-radius: 10px; padding: 24px; box-shadow: 0 1px 3px rgba(0,0,0,.05); margin-bottom: 24px; }
+        .panel h5 { color: #134e4a; font-weight: 600; }
+        .btn-med { background: var(--mc); border-color: var(--mc); color: #fff; }
+        .btn-med:hover { background: var(--mc-dark); border-color: var(--mc-dark); color: #fff; }
+        .stat-card { background: #fff; border: 1px solid #e3e8ee; border-top: 4px solid var(--mc); border-radius: 10px; padding: 16px; text-align: center; margin-bottom: 16px; }
+        .stat-card .num { font-size: 1.8rem; font-weight: 700; color: #134e4a; }
+        .stat-card .lbl { color: #6c757d; font-size: .85rem; text-transform: uppercase; letter-spacing: .04em; }
+        .stat-card.good { border-top-color: #28a745; }
+        .stat-card.good .num { color: #28a745; }
+        .stat-card.bad { border-top-color: #dc3545; }
+        .stat-card.bad .num { color: #dc3545; }
+        table.dataTable td { font-size: .85rem; }
+    </style>
+</head>
+<body>
+    <nav class="navbar navbar-expand-lg navbar-dark fixed-top">
+        <div class="container">
+            <a href="/" class="navbar-brand"><i class="fa fa-hospital-o"></i>MedChain Node</a>
+            <button class="navbar-toggler" type="button" data-toggle="collapse" data-target="#main_nav">
+                <span class="navbar-toggler-icon"></span>
+            </button>
+            <div class="collapse navbar-collapse" id="main_nav">
+                <ul class="navbar-nav ml-auto">
+                    <li class="nav-item active"><a href="/" class="nav-link">Dashboard</a></li>
+                    <li class="nav-item"><a href="/configure" class="nav-link">Configure</a></li>
+                </ul>
+            </div>
+        </div>
+    </nav>
+
+    <div class="container">
+        <div class="page-head">
+            <h3><i class="fa fa-database"></i> Medical Record Ledger</h3>
+            <p class="text-muted">This node stores record fingerprints (SHA-256 hashes), never the medical files themselves.</p>
+        </div>
+
+        <div class="alert alert-danger" id="node_alert" style="display:none"></div>
+        <div class="alert alert-success" id="node_success" style="display:none"></div>
+
+        <!-- Summary cards -->
+        <div class="row">
+            <div class="col-6 col-md-3"><div class="stat-card"><div class="num" id="stat_blocks">-</div><div class="lbl">Blocks</div></div></div>
+            <div class="col-6 col-md-3"><div class="stat-card"><div class="num" id="stat_records">-</div><div class="lbl">Confirmed Records</div></div></div>
+            <div class="col-6 col-md-3"><div class="stat-card"><div class="num" id="stat_pending">-</div><div class="lbl">Pending Records</div></div></div>
+            <div class="col-6 col-md-3"><div class="stat-card" id="integrity_card"><div class="num" id="stat_integrity">-</div><div class="lbl">Chain Integrity</div></div></div>
+        </div>
+
+        <!-- Pending records -->
+        <div class="panel">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h5 class="mb-0"><i class="fa fa-clock-o"></i> Records waiting for the next block</h5>
+                <button type="button" id="refresh_transactions" class="btn btn-outline-secondary btn-sm" title="Refresh">
+                    <i class="fa fa-refresh"></i> Refresh
+                </button>
+            </div>
+            <table id="unmined_transactions_table" class="table table-bordered" cellspacing="0" width="100%"></table>
+            <div class="text-center mt-3">
+                <button type="button" id="mine_button" class="btn btn-med btn-lg"><i class="fa fa-cubes"></i> Mine Block</button>
+            </div>
+        </div>
+
+        <!-- Confirmed records -->
+        <div class="panel">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h5 class="mb-0"><i class="fa fa-link"></i> Records on the blockchain</h5>
+                <button type="button" id="refresh_blockchain" class="btn btn-outline-secondary btn-sm" title="Sync with other nodes">
+                    <i class="fa fa-refresh"></i> Sync with network
+                </button>
+            </div>
+            <table id="transactions_table" class="table table-bordered" cellspacing="0" width="100%"></table>
+        </div>
+    </div>
+
+    <script src="/static/vendor/jquery/jquery.min.js"></script>
+    <script src="/static/vendor/bootstrap/js/bootstrap.bundle.min.js"></script>
+    <script src="/static/vendor/DataTables/js/datatables.min.js"></script>
+    <script src="/static/vendor/DataTables/js/ellipsis.js"></script>
+    <script>
+        function errorMessage(xhr) {
+            if (xhr.responseJSON && xhr.responseJSON.message) { return xhr.responseJSON.message; }
+            return 'Request failed. Is the node running?';
+        }
+
+        function prettyType(type) {
+            return type ? type.replace(/_/g, ' ').replace(/\b\w/g, function (c) { return c.toUpperCase(); }) : '';
+        }
+
+        function formatTime(seconds) {
+            var options = { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' };
+            return new Date(seconds * 1000).toLocaleString('en-US', options);
+        }
+
+        function drawTable(selector, rows, columns, ellipsisTargets) {
+            $(selector).DataTable({
+                destroy: true,
+                data: rows,
+                columns: columns,
+                columnDefs: [{ targets: ellipsisTargets, render: $.fn.dataTable.render.ellipsis(20) }]
+            });
+        }
+
+        function loadChain() {
+            $.ajax({
+                url: '/chain',
+                type: 'GET',
+                success: function (response) {
+                    var rows = [];
+                    var count = 1;
+                    $.each(response['chain'], function (i, block) {
+                        $.each(block['transactions'], function (j, tx) {
+                            rows.push([count, tx['patient_public_key'], tx['issuer_public_key'], prettyType(tx['record_type']),
+                                       tx['record_hash'], formatTime(tx['timestamp']), block['block_number']]);
+                            count += 1;
+                        });
+                    });
+                    $('#stat_blocks').text(response['length']);
+                    $('#stat_records').text(rows.length);
+                    drawTable('#transactions_table', rows,
+                        [{ title: '#' }, { title: 'Patient Public Key' }, { title: 'Issuer Public Key' },
+                         { title: 'Record Type' }, { title: 'Record Hash (SHA-256)' }, { title: 'Issued At' }, { title: 'Block' }],
+                        [1, 2, 4]);
+                },
+                error: function (xhr) {
+                    $('#node_alert').text(errorMessage(xhr)).show();
+                }
+            });
+
+            $.ajax({
+                url: '/chain/validate',
+                type: 'GET',
+                success: function (response) {
+                    var card = $('#integrity_card').removeClass('good bad');
+                    if (response['valid']) {
+                        card.addClass('good');
+                        $('#stat_integrity').text('Valid');
+                    } else {
+                        card.addClass('bad');
+                        $('#stat_integrity').text('Tampered');
+                    }
+                }
+            });
+        }
+
+        function loadPending() {
+            $.ajax({
+                url: '/transactions/get',
+                type: 'GET',
+                success: function (response) {
+                    var rows = [];
+                    $.each(response['transactions'], function (i, tx) {
+                        rows.push([i + 1, tx['patient_public_key'], tx['issuer_public_key'], prettyType(tx['record_type']),
+                                   tx['record_hash'], formatTime(tx['timestamp'])]);
+                    });
+                    $('#stat_pending').text(rows.length);
+                    drawTable('#unmined_transactions_table', rows,
+                        [{ title: '#' }, { title: 'Patient Public Key' }, { title: 'Issuer Public Key' },
+                         { title: 'Record Type' }, { title: 'Record Hash (SHA-256)' }, { title: 'Issued At' }],
+                        [1, 2, 4]);
+                },
+                error: function (xhr) {
+                    $('#node_alert').text(errorMessage(xhr)).show();
+                }
+            });
+        }
+
+        $(function () {
+            loadChain();
+            loadPending();
+
+            $('#mine_button').click(function () {
+                var btn = $(this).prop('disabled', true);
+                $('#node_alert').hide();
+                $('#node_success').hide();
+                $.ajax({
+                    url: '/mine',
+                    type: 'GET',
+                    success: function (response) {
+                        $('#node_success').text('Block ' + response['block_number'] + ' mined with ' +
+                                                response['transactions'].length + ' record(s).').show();
+                        loadChain();
+                        loadPending();
+                    },
+                    error: function (xhr) {
+                        $('#node_alert').text(errorMessage(xhr)).show();
+                    },
+                    complete: function () {
+                        btn.prop('disabled', false);
+                    }
+                });
+            });
+
+            $('#refresh_transactions').click(function () {
+                $('#node_alert').hide();
+                loadPending();
+            });
+
+            $('#refresh_blockchain').click(function () {
+                $('#node_alert').hide();
+                $('#node_success').hide();
+                $.ajax({
+                    url: '/nodes/resolve',
+                    type: 'GET',
+                    success: function (response) {
+                        $('#node_success').text(response['message']).show();
+                        loadChain();
+                    },
+                    error: function (xhr) {
+                        $('#node_alert').text(errorMessage(xhr)).show();
+                    }
+                });
+            });
+        });
+    </script>
+</body>
+</html>
