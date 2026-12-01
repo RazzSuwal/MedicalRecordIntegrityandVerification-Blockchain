@@ -1,286 +1,731 @@
 <!DOCTYPE html>
+
 <html lang="en">
+
 <head>
+
     <meta charset="UTF-8">
+
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
     <title>MedChain - Issue Record</title>
+
     <link rel="stylesheet" href="/static/vendor/bootstrap/css/bootstrap.min.css">
+
     <link rel="stylesheet" href="/static/vendor/DataTables/css/datatables.min.css">
+
     <link rel="stylesheet" href="/static/vendor/font-awesome/font-awesome.min.css">
+
     <style>
+
         :root { --mc: #0f766e; --mc-dark: #115e59; }
+
         body { padding-top: 72px; background: #f4f7f9; }
+
         .navbar { background: linear-gradient(90deg, #0f766e, #0e7490) !important; }
+
         .navbar-brand .fa { margin-right: 8px; }
+
         .page-head { text-align: center; margin: 24px 0 16px; }
+
         .page-head h3 { color: #134e4a; font-weight: 600; }
+
         .panel { background: #fff; border: 1px solid #e3e8ee; border-radius: 10px; padding: 24px; box-shadow: 0 1px 3px rgba(0,0,0,.05); margin-bottom: 24px; }
+
         .btn-med { background: var(--mc); border-color: var(--mc); color: #fff; }
+
         .btn-med:hover { background: var(--mc-dark); border-color: var(--mc-dark); color: #fff; }
+
         .mono { font-family: Menlo, Consolas, monospace; font-size: .8rem; word-break: break-all; }
+
         .privacy-note { background: #f0fdfa; border-left: 4px solid var(--mc); border-radius: 6px; padding: 10px 14px; font-size: .9rem; }
+
     </style>
+
 </head>
+
 <body>
+
     <nav class="navbar navbar-expand-lg navbar-dark fixed-top">
+
         <div class="container">
+
             <a href="/" class="navbar-brand"><i class="fa fa-heartbeat"></i>MedChain</a>
+
             <button class="navbar-toggler" type="button" data-toggle="collapse" data-target="#main_nav">
+
                 <span class="navbar-toggler-icon"></span>
+
             </button>
+
             <div class="collapse navbar-collapse" id="main_nav">
+
                 <ul class="navbar-nav ml-auto">
+
                     <li class="nav-item"><a href="/" class="nav-link">Key Wallet</a></li>
+
                     <li class="nav-item active"><a href="/issue/record" class="nav-link">Issue Record</a></li>
+
                     <li class="nav-item"><a href="/verify/record" class="nav-link">Verify Record</a></li>
+
                     <li class="nav-item"><a href="/view/records" class="nav-link">View Records</a></li>
+
                 </ul>
+
             </div>
+
         </div>
+
     </nav>
 
+
+
     <div class="container">
+
         <div class="page-head">
-            <h3><i class="fa fa-file-text-o"></i> Issue Medical Record</h3>
-            <p class="text-muted">Select the record file and sign it with the issuer's private key.</p>
+
+            <h3><i class="fa fa-file-text-o"></i> Issue, Amend or Revoke a Record</h3>
+
+            <p class="text-muted">Select the record file and sign the action with the issuer's private key.</p>
+
             <div class="privacy-note text-left">
+
                 <i class="fa fa-lock"></i> Only the file's <b>SHA-256 fingerprint</b> is registered on the blockchain. The medical file itself is never stored on the chain.
+
+                Records cannot be deleted from a blockchain, so a correction is a new signed record that points to the old one.
+
             </div>
+
         </div>
+
+
 
         <div class="alert alert-danger" id="issue_alert" style="display:none"></div>
+
         <div class="alert alert-success" id="admin_alert" style="display:none"></div>
 
+
+
         <div class="panel">
+
             <div class="form-group row">
+
                 <label class="col-sm-3 col-form-label">Blockchain Node URL</label>
+
                 <div class="col-sm-9">
+
                     <input type="text" id="node_url" class="form-control" value="http://127.0.0.1:5001">
+
                 </div>
+
             </div>
+
             <hr>
+
             <form id="record_form" onsubmit="return false;">
+
                 <div class="form-group row">
-                    <label class="col-sm-3 col-form-label">Issuer Public Key<br><small class="text-muted">Doctor / hospital / lab</small></label>
+
+                    <label class="col-sm-3 col-form-label">Action</label>
+
                     <div class="col-sm-9">
-                        <input type="text" name="issuer_public_key" id="issuer_public_key" class="form-control mono">
-                    </div>
-                </div>
-                <div class="form-group row">
-                    <label class="col-sm-3 col-form-label">Issuer Private Key</label>
-                    <div class="col-sm-9">
-                        <input type="password" name="issuer_private_key" id="issuer_private_key" class="form-control mono" autocomplete="off">
-                    </div>
-                </div>
-                <div class="form-group row">
-                    <label class="col-sm-3 col-form-label">Patient Public Key</label>
-                    <div class="col-sm-9">
-                        <input type="text" name="patient_public_key" id="patient_public_key" class="form-control mono">
-                    </div>
-                </div>
-                <div class="form-group row">
-                    <label class="col-sm-3 col-form-label">Record Type</label>
-                    <div class="col-sm-9">
-                        <select name="record_type" id="record_type" class="form-control">
-                            <option value="lab_result">Lab Result</option>
-                            <option value="prescription">Prescription</option>
-                            <option value="diagnosis">Diagnosis</option>
-                            <option value="imaging">Imaging (X-ray, MRI, CT)</option>
-                            <option value="vaccination">Vaccination</option>
-                            <option value="other">Other</option>
+
+                        <select name="action" id="action" class="form-control">
+
+                            <option value="issue">Issue a new record</option>
+
+                            <option value="amend">Amend: replace an existing record with a corrected one</option>
+
+                            <option value="revoke">Revoke: mark an existing record as no longer valid</option>
+
                         </select>
+
+                        <small class="text-muted" id="action_help"></small>
+
                     </div>
+
                 </div>
+
                 <div class="form-group row">
-                    <label class="col-sm-3 col-form-label">Medical Record File</label>
+
+                    <label class="col-sm-3 col-form-label">Issuer Public Key<br><small class="text-muted">Doctor / hospital / lab</small></label>
+
                     <div class="col-sm-9">
+
+                        <input type="text" name="issuer_public_key" id="issuer_public_key" class="form-control mono">
+
+                    </div>
+
+                </div>
+
+                <div class="form-group row">
+
+                    <label class="col-sm-3 col-form-label">Issuer Private Key</label>
+
+                    <div class="col-sm-9">
+
+                        <input type="password" name="issuer_private_key" id="issuer_private_key" class="form-control mono" autocomplete="off">
+
+                    </div>
+
+                </div>
+
+                <div class="form-group row">
+
+                    <label class="col-sm-3 col-form-label">Patient Public Key</label>
+
+                    <div class="col-sm-9">
+
+                        <input type="text" name="patient_public_key" id="patient_public_key" class="form-control mono">
+
+                    </div>
+
+                </div>
+
+                <div class="form-group row">
+
+                    <label class="col-sm-3 col-form-label">Record Type</label>
+
+                    <div class="col-sm-9">
+
+                        <select name="record_type" id="record_type" class="form-control">
+
+                            <option value="lab_result">Lab Result</option>
+
+                            <option value="prescription">Prescription</option>
+
+                            <option value="diagnosis">Diagnosis</option>
+
+                            <option value="imaging">Imaging (X-ray, MRI, CT)</option>
+
+                            <option value="vaccination">Vaccination</option>
+
+                            <option value="other">Other</option>
+
+                        </select>
+
+                    </div>
+
+                </div>
+
+
+
+                <!-- Amend only: the record being replaced -->
+
+                <div class="form-group row" id="prev_row" style="display:none">
+
+                    <label class="col-sm-3 col-form-label">Original Record<br><small class="text-muted">The one being replaced</small></label>
+
+                    <div class="col-sm-9">
+
+                        <input type="file" id="previous_file" class="form-control-file mb-2">
+
+                        <input type="text" name="previous_hash" id="previous_hash" class="form-control mono" placeholder="Choose the original file, or paste its hash">
+
+                    </div>
+
+                </div>
+
+
+
+                <div class="form-group row">
+
+                    <label class="col-sm-3 col-form-label" id="file_label">Medical Record File</label>
+
+                    <div class="col-sm-9">
+
                         <input type="file" id="record_file" class="form-control-file">
+
                         <small class="text-muted">The fingerprint is calculated as soon as you choose a file.</small>
+
                     </div>
+
                 </div>
+
                 <div class="form-group row">
+
                     <label class="col-sm-3 col-form-label">Record Hash (SHA-256)</label>
+
                     <div class="col-sm-9">
+
                         <input type="text" name="record_hash" id="record_hash" class="form-control mono" readonly placeholder="Choose a file to generate the hash">
+
                     </div>
+
                 </div>
+
                 <div class="text-center">
-                    <button type="button" id="generate_record" class="btn btn-med btn-lg"><i class="fa fa-pencil"></i> Sign Record</button>
+
+                    <button type="button" id="generate_record" class="btn btn-med btn-lg"><i class="fa fa-pencil"></i> Sign Action</button>
+
                 </div>
+
             </form>
+
             <div class="text-center mt-3">
+
                 <button type="button" id="authorize_issuer" class="btn btn-sm btn-outline-secondary">
+
                     <i class="fa fa-id-badge"></i> Admin: authorize this issuer on the node
+
                 </button>
+
             </div>
+
         </div>
+
     </div>
+
+
 
     <!-- Confirmation modal -->
+
     <div class="modal fade" id="basic_modal" tabindex="-1" role="dialog" aria-hidden="true">
+
         <div class="modal-dialog modal-lg">
+
             <div class="modal-content">
+
                 <div class="modal-header">
-                    <h5 class="modal-title">Confirm record details and submit to the blockchain</h5>
+
+                    <h5 class="modal-title">Confirm details and submit to the blockchain</h5>
+
                     <button type="button" class="close" data-dismiss="modal" aria-hidden="true">&times;</button>
+
                 </div>
+
                 <div class="modal-body">
+
+                    <div class="alert alert-warning" id="revoke_warning" style="display:none">
+
+                        <i class="fa fa-exclamation-triangle"></i> Revoking cannot be undone. The record will show as revoked to everyone who verifies it.
+
+                    </div>
+
                     <div class="alert alert-danger" id="confirm_error" style="display:none"></div>
+
                     <form id="confirmation_record_form">
-                        <div class="form-group">
-                            <label>Issuer Public Key</label>
-                            <input type="text" name="confirmation_issuer_public_key" id="confirmation_issuer_public_key" class="form-control mono" readonly>
-                        </div>
-                        <div class="form-group">
-                            <label>Patient Public Key</label>
-                            <input type="text" name="confirmation_patient_public_key" id="confirmation_patient_public_key" class="form-control mono" readonly>
-                        </div>
+
                         <div class="form-row">
+
                             <div class="form-group col-md-4">
+
+                                <label>Action</label>
+
+                                <input type="text" name="confirmation_action" id="confirmation_action" class="form-control" readonly>
+
+                            </div>
+
+                            <div class="form-group col-md-4">
+
                                 <label>Record Type</label>
+
                                 <input type="text" name="confirmation_record_type" id="confirmation_record_type" class="form-control" readonly>
+
                             </div>
-                            <div class="form-group col-md-8">
-                                <label>Issued At (timestamp)</label>
+
+                            <div class="form-group col-md-4">
+
+                                <label>Timestamp</label>
+
                                 <input type="text" name="confirmation_timestamp" id="confirmation_timestamp" class="form-control mono" readonly>
+
                             </div>
+
                         </div>
+
                         <div class="form-group">
-                            <label>Record Hash (SHA-256)</label>
+
+                            <label>Issuer Public Key</label>
+
+                            <input type="text" name="confirmation_issuer_public_key" id="confirmation_issuer_public_key" class="form-control mono" readonly>
+
+                        </div>
+
+                        <div class="form-group">
+
+                            <label>Patient Public Key</label>
+
+                            <input type="text" name="confirmation_patient_public_key" id="confirmation_patient_public_key" class="form-control mono" readonly>
+
+                        </div>
+
+                        <div class="form-group">
+
+                            <label id="confirm_hash_label">Record Hash (SHA-256)</label>
+
                             <input type="text" name="confirmation_record_hash" id="confirmation_record_hash" class="form-control mono" readonly>
+
                         </div>
+
+                        <div class="form-group" id="confirm_prev_row" style="display:none">
+
+                            <label>Replaces Record (previous hash)</label>
+
+                            <input type="text" name="confirmation_previous_hash" id="confirmation_previous_hash" class="form-control mono" readonly>
+
+                        </div>
+
                         <div class="form-group">
+
                             <label>Digital Signature</label>
+
                             <input type="text" name="transaction_signature" id="transaction_signature" class="form-control mono" readonly>
+
                         </div>
+
                     </form>
+
                 </div>
+
                 <div class="modal-footer">
+
                     <button type="button" class="btn btn-secondary" data-dismiss="modal">Cancel</button>
+
                     <button type="button" id="button_confirm_record" class="btn btn-med">Submit to Blockchain</button>
+
                 </div>
+
             </div>
+
         </div>
+
     </div>
+
+
 
     <!-- Success modal -->
+
     <div class="modal fade" id="success_record_modal" tabindex="-1" role="dialog" aria-hidden="true">
+
         <div class="modal-dialog">
+
             <div class="modal-content">
+
                 <div class="modal-body">
+
                     <div class="alert alert-success mb-0" role="alert">
-                        <h4 class="alert-heading"><i class="fa fa-check-circle"></i> Record Registered</h4>
+
+                        <h4 class="alert-heading"><i class="fa fa-check-circle"></i> Submitted</h4>
+
                         <p id="success_message" class="mb-1"></p>
+
                         <p class="mb-0 small">It is confirmed once a block is mined on the node.</p>
+
                     </div>
+
                 </div>
+
                 <div class="modal-footer">
+
                     <button type="button" class="btn btn-med" data-dismiss="modal">OK</button>
+
                 </div>
+
             </div>
+
         </div>
+
     </div>
 
+
+
     <script src="/static/vendor/jquery/jquery.min.js"></script>
+
     <script src="/static/vendor/bootstrap/js/bootstrap.bundle.min.js"></script>
+
     <script src="/static/vendor/DataTables/js/datatables.min.js"></script>
+
     <script src="/static/vendor/DataTables/js/ellipsis.js"></script>
+
     <script>
+
+        var ACTION_TEXT = {
+
+            issue: {
+
+                help: 'Register a new medical record.',
+
+                fileLabel: 'Medical Record File',
+
+                placeholder: 'Choose a file to generate the hash'
+
+            },
+
+            amend: {
+
+                help: 'Register a corrected version. The old record is kept on the chain and shown as superseded. Only the original issuer can do this.',
+
+                fileLabel: 'Corrected File (new version)',
+
+                placeholder: 'Choose the corrected file to generate the hash'
+
+            },
+
+            revoke: {
+
+                help: 'Mark a record as no longer valid. Choose the file, or paste its hash. Only the original issuer can do this.',
+
+                fileLabel: 'Record File to Revoke',
+
+                placeholder: 'Choose the file, or paste its 64-character hash'
+
+            }
+
+        };
+
+
+
         function nodeUrl() {
+
             return $('#node_url').val().trim().replace(/\/+$/, '');
+
         }
+
+
 
         function errorMessage(xhr) {
+
             if (xhr.responseJSON && xhr.responseJSON.message) { return xhr.responseJSON.message; }
+
             return 'Request failed. Check that the servers are running and the node URL is correct.';
+
         }
 
+
+
+        function applyAction() {
+
+            var action = $('#action').val();
+
+            var text = ACTION_TEXT[action];
+
+            $('#action_help').text(text.help);
+
+            $('#file_label').text(text.fileLabel);
+
+            $('#record_hash').attr('placeholder', text.placeholder);
+
+            $('#prev_row').toggle(action === 'amend');
+
+            // Only a revoke may paste a hash by hand; otherwise it comes from the chosen file
+
+            $('#record_hash').prop('readonly', action !== 'revoke');
+
+            if (action !== 'amend') {
+
+                $('#previous_hash').val('');
+
+                $('#previous_file').val('');
+
+            }
+
+        }
+
+
+
+        function hashFile(file, targetSelector) {
+
+            var formData = new FormData();
+
+            formData.append('record_file', file);
+
+            $(targetSelector).val('Calculating...');
+
+            $.ajax({
+
+                url: '/hash/file',
+
+                type: 'POST',
+
+                data: formData,
+
+                processData: false,
+
+                contentType: false,
+
+                dataType: 'json',
+
+                success: function (response) {
+
+                    $(targetSelector).val(response['record_hash']);
+
+                },
+
+                error: function (xhr) {
+
+                    $(targetSelector).val('');
+
+                    $('#issue_alert').text(errorMessage(xhr)).show();
+
+                }
+
+            });
+
+        }
+
+
+
         $(function () {
-            // 1. Hash the chosen file as soon as it is selected
+
+            applyAction();
+
+            $('#action').change(applyAction);
+
+
+
             $('#record_file').change(function () {
-                var file = this.files[0];
-                if (!file) { return; }
-                var formData = new FormData();
-                formData.append('record_file', file);
-                $('#record_hash').val('Calculating...');
-                $.ajax({
-                    url: '/hash/file',
-                    type: 'POST',
-                    data: formData,
-                    processData: false,
-                    contentType: false,
-                    dataType: 'json',
-                    success: function (response) {
-                        $('#record_hash').val(response['record_hash']);
-                    },
-                    error: function (xhr) {
-                        $('#record_hash').val('');
-                        $('#issue_alert').text(errorMessage(xhr)).show();
-                    }
-                });
+
+                if (this.files[0]) { hashFile(this.files[0], '#record_hash'); }
+
             });
 
-            // 2. Build and sign the record transaction
+            $('#previous_file').change(function () {
+
+                if (this.files[0]) { hashFile(this.files[0], '#previous_hash'); }
+
+            });
+
+
+
+            // Build and sign the action
+
             $('#generate_record').click(function () {
+
                 $('#issue_alert').hide();
+
                 $.ajax({
+
                     url: '/generate/record',
+
                     type: 'POST',
+
                     dataType: 'json',
+
                     data: $('#record_form').serialize(),
+
                     success: function (response) {
+
                         var t = response['transaction'];
+
+                        $('#confirmation_action').val(t['action']);
+
                         $('#confirmation_issuer_public_key').val(t['issuer_public_key']);
+
                         $('#confirmation_patient_public_key').val(t['patient_public_key']);
+
                         $('#confirmation_record_type').val(t['record_type']);
+
                         $('#confirmation_timestamp').val(t['timestamp']);
+
                         $('#confirmation_record_hash').val(t['record_hash']);
+
+                        $('#confirmation_previous_hash').val(t['previous_hash']);
+
                         $('#transaction_signature').val(response['signature']);
+
+                        $('#confirm_prev_row').toggle(t['action'] === 'amend');
+
+                        $('#revoke_warning').toggle(t['action'] === 'revoke');
+
+                        $('#confirm_hash_label').text(t['action'] === 'revoke' ? 'Hash of the Record Being Revoked' :
+
+                                                      t['action'] === 'amend' ? 'Hash of the Corrected Record' :
+
+                                                      'Record Hash (SHA-256)');
+
                         $('#confirm_error').hide();
+
                         $('#basic_modal').modal('show');
+
                     },
+
                     error: function (xhr) {
+
                         $('#issue_alert').text(errorMessage(xhr)).show();
+
                     }
+
                 });
+
             });
 
-            // 3. Send the signed record to the blockchain node
+
+
+            // Send the signed action to the blockchain node
+
             $('#button_confirm_record').click(function () {
+
                 $.ajax({
+
                     url: nodeUrl() + '/transactions/new',
+
                     type: 'POST',
+
                     dataType: 'json',
+
                     data: $('#confirmation_record_form').serialize(),
+
                     success: function (response) {
+
                         $('#basic_modal').modal('hide');
+
                         $('#success_message').text(response['message']);
+
                         $('#success_record_modal').modal('show');
+
                     },
+
                     error: function (xhr) {
+
                         $('#confirm_error').text(errorMessage(xhr)).show();
+
                     }
+
                 });
+
             });
+
+
 
             // Admin helper for the demo: authorize the issuer key on the node
+
             $('#authorize_issuer').click(function () {
+
                 $('#admin_alert').hide();
+
                 $('#issue_alert').hide();
+
                 $.ajax({
+
                     url: nodeUrl() + '/issuers/register',
+
                     type: 'POST',
+
                     dataType: 'json',
+
                     data: { issuer_public_key: $('#issuer_public_key').val() },
+
                     success: function (response) {
+
                         $('#admin_alert').text(response['message']).show();
+
                     },
+
                     error: function (xhr) {
+
                         $('#issue_alert').text(errorMessage(xhr)).show();
+
                     }
+
                 });
+
             });
+
         });
+
     </script>
+
 </body>
+
 </html>

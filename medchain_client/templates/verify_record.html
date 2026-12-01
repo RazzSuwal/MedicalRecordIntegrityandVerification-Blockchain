@@ -89,6 +89,11 @@
                     <tr><th>Block Number</th><td id="d_block"></td></tr>
                     <tr><th>Record Type</th><td id="d_type"></td></tr>
                     <tr><th>Issued At</th><td id="d_time"></td></tr>
+                    <tr><th>Record State</th><td id="d_state"></td></tr>
+                    <tr><th>Action</th><td id="d_action"></td></tr>
+                    <tr><th>Replaces</th><td id="d_prev" class="mono"></td></tr>
+                    <tr><th>Replaced By</th><td id="d_next" class="mono"></td></tr>
+                    <tr><th>Revoked At</th><td id="d_revoked"></td></tr>
                     <tr><th>Issuer Public Key</th><td id="d_issuer" class="mono"></td></tr>
                     <tr><th>Patient Public Key</th><td id="d_patient" class="mono"></td></tr>
                 </tbody>
@@ -167,7 +172,13 @@
                     data: { record_hash: hash },
                     success: function (r) {
                         if (r['status'] === 'confirmed') {
-                            showResult('ok', 'fa-check-circle', 'text-success', 'Authentic and unchanged', r['message']);
+                            if (r['record_state'] === 'superseded') {
+                                showResult('pending', 'fa-exclamation-triangle', 'text-warning', 'Authentic, but outdated', r['message']);
+                            } else if (r['record_state'] === 'revoked') {
+                                showResult('bad', 'fa-ban', 'text-danger', 'Authentic, but revoked', r['message']);
+                            } else {
+                                showResult('ok', 'fa-check-circle', 'text-success', 'Authentic and unchanged', r['message']);
+                            }
                         } else if (r['status'] === 'pending') {
                             showResult('pending', 'fa-clock-o', 'text-warning', 'Registered, waiting for a block', r['message']);
                         } else {
@@ -181,6 +192,13 @@
                         $('#d_time').text(formatTime(r['issued_at']));
                         $('#d_issuer').text(r['issuer_public_key']);
                         $('#d_patient').text(r['patient_public_key']);
+                        var stateStyle = { active: ['badge-success', 'Active'], superseded: ['badge-warning', 'Superseded'], revoked: ['badge-danger', 'Revoked'] };
+                        var style = stateStyle[r['record_state']] || ['badge-secondary', 'Unknown'];
+                        $('#d_state').empty().append($('<span class="badge">').addClass(style[0]).text(style[1]));
+                        $('#d_action').text(prettyType(r['action']));
+                        $('#d_prev').text(r['previous_hash'] || '-');
+                        $('#d_next').text(r['superseded_by'] || '-');
+                        $('#d_revoked').text(r['revoked_at'] ? formatTime(r['revoked_at']) : '-');
                         $('#result_details').show();
                     },
                     error: function (xhr) {

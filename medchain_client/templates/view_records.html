@@ -91,6 +91,25 @@
             return type ? type.replace(/_/g, ' ').replace(/\b\w/g, function (c) { return c.toUpperCase(); }) : '';
         }
 
+        var STATE_BADGES = {
+            active: ['badge-success', 'Active'],
+            superseded: ['badge-warning', 'Superseded'],
+            revoked: ['badge-danger', 'Revoked']
+        };
+
+        function stateBadge(state) {
+            var b = STATE_BADGES[state];
+            return b ? '<span class="badge ' + b[0] + '">' + b[1] + '</span>' : '-';
+        }
+
+        // State of one row on the full chain: revoke rows have no state of their own
+        function rowState(tx, superseded, revoked) {
+            if (tx['action'] === 'revoke') { return ''; }
+            if (revoked[tx['record_hash']]) { return 'revoked'; }
+            if (superseded[tx['record_hash']]) { return 'superseded'; }
+            return 'active';
+        }
+
         function formatTime(seconds) {
             var options = { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' };
             return new Date(seconds * 1000).toLocaleString('en-US', options);
@@ -106,8 +125,11 @@
                           { title: 'Record Type' },
                           { title: 'Record Hash (SHA-256)' },
                           { title: 'Issued At' },
-                          { title: 'Block' }],
-                columnDefs: [{ targets: [1, 2, 4], render: $.fn.dataTable.render.ellipsis(20) }]
+                          { title: 'Block' },
+                          { title: 'Action' },
+                          { title: 'State' }],
+                columnDefs: [{ targets: [1, 2, 4], render: $.fn.dataTable.render.ellipsis(20) },
+                             { targets: 8, render: function (data, type) { return type === 'display' ? stateBadge(data) : data; } }]
             });
         }
 
@@ -129,7 +151,8 @@
                         success: function (response) {
                             $.each(response['records'], function (i, rec) {
                                 rows.push([i + 1, patientKey, rec['issuer_public_key'], prettyType(rec['record_type']),
-                                           rec['record_hash'], formatTime(rec['issued_at']), rec['block_number']]);
+                                           rec['record_hash'], formatTime(rec['issued_at']), rec['block_number'],
+                                           prettyType(rec['action']), rec['record_state']]);
                             });
                             drawTable(rows);
                         },
@@ -144,10 +167,19 @@
                         type: 'GET',
                         success: function (response) {
                             var count = 1;
+                            var superseded = {};
+                            var revoked = {};
+                            $.each(response['chain'], function (i, block) {
+                                $.each(block['transactions'], function (j, tx) {
+                                    if (tx['action'] === 'amend') { superseded[tx['previous_hash']] = true; }
+                                    if (tx['action'] === 'revoke') { revoked[tx['record_hash']] = true; }
+                                });
+                            });
                             $.each(response['chain'], function (i, block) {
                                 $.each(block['transactions'], function (j, tx) {
                                     rows.push([count, tx['patient_public_key'], tx['issuer_public_key'], prettyType(tx['record_type']),
-                                               tx['record_hash'], formatTime(tx['timestamp']), block['block_number']]);
+                                               tx['record_hash'], formatTime(tx['timestamp']), block['block_number'],
+                                               prettyType(tx['action'] || 'issue'), rowState(tx, superseded, revoked)]);
                                     count += 1;
                                 });
                             });
