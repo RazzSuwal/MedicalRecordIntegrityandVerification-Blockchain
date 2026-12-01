@@ -15,10 +15,14 @@ from Crypto.Hash import SHA256
 
 MINING_DIFFICULTY = 2
 RECORD_TYPES = ['lab_result', 'prescription', 'diagnosis', 'imaging', 'vaccination', 'other']
+ACTIONS = ['issue', 'amend', 'revoke']
+HASH_PATTERN = re.compile(r'[0-9a-f]{64}')
 
 # The order of these fields MUST match MedicalRecordTransaction.to_dict() in medchain_client.py,
 # because the signature is checked against str() of the transaction.
-TRANSACTION_ELEMENTS = ['issuer_public_key', 'patient_public_key', 'record_hash', 'record_type', 'timestamp']
+TRANSACTION_ELEMENTS = ['issuer_public_key', 'patient_public_key', 'record_hash', 'record_type',
+                        'action', 'previous_hash', 'timestamp']
+
 
 class MedicalBlockchain:
 
@@ -141,16 +145,95 @@ class MedicalBlockchain:
             return False
         
     # records
-    def submit_transaction(self, issuer_public_key, patient_public_key, signature,
-                           record_hash, record_type, timestamp):
+    def _all_transactions(self):
+        """Yield (transaction, block) for confirmed records, then (transaction, None) for pending ones."""
+        for block in self.chain:
+            for tx in block['transactions']:
+                yield tx, block
+        for tx in self.transactions:
+            yield tx, None
+
+    def record_state(self, record_hash, include_pending=False):
         """
-        Validate a signed record and add it to the pending list.
-        Returns (block_number, None) on success, or (None, error_message, status_code) on failure.
+        Work out the life-cycle of one record hash.
+        A record is created by an 'issue' or 'amend' transaction. It becomes
+        'superseded' when a later 'amend' points to it, and 'revoked' when a
+        'revoke' transaction names it. Returns None if the hash was never registered.
+        """
+        created = None
+        superseded_by = None
+        revoked_at = None
+
+        for tx, block in self._all_transactions():
+            confirmed = block is not None
+            action = tx.get('action', 'issue')
+
+            if action in ('issue', 'amend') and tx.get('record_hash') == record_hash:
+                if created is None:
+                    created = {'confirmed': confirmed,
+                               'block_number': block['block_number'] if confirmed else None,
+                               'block_timestamp': block['timestamp'] if confirmed else None,
+                               'issuer_public_key': tx['issuer_public_key'],
+                               'patient_public_key': tx['patient_public_key'],
+                               'record_type': tx['record_type'],
+                               'action': action,
+                               'previous_hash': tx.get('previous_hash', ''),
+                               'issued_at': tx['timestamp']}
+            elif confirmed or include_pending:
+                if action == 'amend' and tx.get('previous_hash') == record_hash:
+                    superseded_by = tx['record_hash']
+                elif action == 'revoke' and tx.get('record_hash') == record_hash:
+                    revoked_at = tx['timestamp']
+
+        if created is None:
+            return None
+
+        if revoked_at is not None:
+            created['record_state'] = 'revoked'
+        elif superseded_by is not None:
+            created['record_state'] = 'superseded'
+        else:
+            created['record_state'] = 'active'
+        created['superseded_by'] = superseded_by
+        created['revoked_at'] = revoked_at
+        return created
+
+    @staticmethod
+    def _check_target(target, issuer_public_key, patient_public_key):
+        """Rules for amending or revoking. Returns (message, status_code) or None if allowed."""
+        if target is None:
+            return 'No registered record with that hash', 404
+        if not target['confirmed']:
+            return 'That record is not in a block yet. Mine a block first', 409
+        if target['issuer_public_key'] != issuer_public_key:
+            return 'Only the original issuer can amend or revoke this record', 403
+        if target['patient_public_key'] != patient_public_key:
+            return 'The patient must match the original record', 400
+        if target['record_state'] != 'active':
+            return 'Only active records can be amended or revoked (this one is ' + target['record_state'] + ')', 409
+        return None
+
+    def submit_transaction(self, issuer_public_key, patient_public_key, signature,
+                           record_hash, record_type, timestamp, action='issue', previous_hash=''):
+        """
+        Validate a signed record action and add it to the pending list.
+        Returns (block_number, None, 201) on success, or (None, error_message, status_code).
         """
         record_hash = record_hash.strip().lower()
+        previous_hash = previous_hash.strip().lower()
+        action = action.strip().lower()
 
-        if not re.fullmatch(r'[0-9a-f]{64}', record_hash):
+        if action not in ACTIONS:
+            return None, 'Invalid action', 400
+        if not HASH_PATTERN.fullmatch(record_hash):
             return None, 'record_hash must be a 64-character SHA-256 hex string', 400
+        if action == 'amend':
+            if not HASH_PATTERN.fullmatch(previous_hash):
+                return None, 'previous_hash must be a 64-character SHA-256 hex string', 400
+            if previous_hash == record_hash:
+                return None, 'An amended record must have a different hash from the record it replaces', 400
+        elif previous_hash != '':
+            return None, 'previous_hash is only used when amending a record', 400
         if record_type not in RECORD_TYPES:
             return None, 'Invalid record_type', 400
         try:
@@ -162,60 +245,60 @@ class MedicalBlockchain:
         if issuer_public_key not in self.authorized_issuers:
             return None, 'Issuer is not an authorized doctor/hospital/lab on this network', 403
 
-        if self.find_record(record_hash) is not None:
-            return None, 'This record hash is already registered', 409
-
         transaction = OrderedDict([
             ('issuer_public_key', issuer_public_key),
             ('patient_public_key', patient_public_key),
             ('record_hash', record_hash),
             ('record_type', record_type),
+            ('action', action),
+            ('previous_hash', previous_hash),
             ('timestamp', timestamp),
         ])
 
         if not self.verify_transaction_signature(issuer_public_key, signature, transaction):
             return None, 'Invalid transaction/signature', 406
 
+        # Life-cycle rules (pending transactions count, so nobody can amend twice in one block)
+        if action == 'issue':
+            if self.record_state(record_hash, include_pending=True) is not None:
+                return None, 'This record hash is already registered', 409
+        else:
+            target_hash = previous_hash if action == 'amend' else record_hash
+            target = self.record_state(target_hash, include_pending=True)
+            error = self._check_target(target, issuer_public_key, patient_public_key)
+            if error:
+                return None, error[0], error[1]
+            if action == 'amend' and self.record_state(record_hash, include_pending=True) is not None:
+                return None, 'The new record hash is already registered', 409
+
         self.transactions.append(transaction)
         return len(self.chain) + 1, None, 201
 
     def find_record(self, record_hash):
-        """Look for a record hash on the chain (confirmed) or in the pending list."""
-        record_hash = record_hash.strip().lower()
-
-        for block in self.chain:
-            for tx in block['transactions']:
-                if tx.get('record_hash') == record_hash:
-                    return {'status': 'confirmed',
-                            'block_number': block['block_number'],
-                            'block_timestamp': block['timestamp'],
-                            'issuer_public_key': tx['issuer_public_key'],
-                            'patient_public_key': tx['patient_public_key'],
-                            'record_type': tx['record_type'],
-                            'issued_at': tx['timestamp']}
-
-        for tx in self.transactions:
-            if tx['record_hash'] == record_hash:
-                return {'status': 'pending',
-                        'block_number': None,
-                        'block_timestamp': None,
-                        'issuer_public_key': tx['issuer_public_key'],
-                        'patient_public_key': tx['patient_public_key'],
-                        'record_type': tx['record_type'],
-                        'issued_at': tx['timestamp']}
-        return None
+        """Look up a record hash. Used by the verify endpoint."""
+        record = self.record_state(record_hash.strip().lower())
+        if record is None:
+            return None
+        record['status'] = 'confirmed' if record.pop('confirmed') else 'pending'
+        return record
 
     def get_patient_records(self, patient_public_key):
-        """All confirmed record hashes issued to one patient."""
+        """All confirmed records (issued or amended) for one patient, with their current state."""
         records = []
         for block in self.chain:
             for tx in block['transactions']:
-                if tx.get('patient_public_key') == patient_public_key:
+                action = tx.get('action', 'issue')
+                if tx.get('patient_public_key') == patient_public_key and action in ('issue', 'amend'):
+                    state = self.record_state(tx['record_hash'])
                     records.append({'block_number': block['block_number'],
                                     'record_hash': tx['record_hash'],
                                     'record_type': tx['record_type'],
                                     'issuer_public_key': tx['issuer_public_key'],
-                                    'issued_at': tx['timestamp']})
+                                    'issued_at': tx['timestamp'],
+                                    'action': action,
+                                    'previous_hash': tx.get('previous_hash', ''),
+                                    'record_state': state['record_state'],
+                                    'superseded_by': state['superseded_by']})
         return records
 
 # Instantiate the Blockchain
@@ -286,11 +369,15 @@ def new_transaction():
         values['transaction_signature'],
         values['confirmation_record_hash'],
         values['confirmation_record_type'],
-        values['confirmation_timestamp'])
+        values['confirmation_timestamp'],
+        values.get('confirmation_action', 'issue'),
+        values.get('confirmation_previous_hash', ''))
 
     if error:
         return jsonify({'message': error}), status
-    return jsonify({'message': 'Record will be added to Block ' + str(block_number)}), 201
+    return jsonify({'message': 'Record action "' + values.get('confirmation_action', 'issue') +
+                    '" will be added to Block ' + str(block_number)}), 201
+
 
 # verification
 @app.route('/records/verify', methods=['POST'])
@@ -309,8 +396,14 @@ def verify_record():
                         'message': 'No match: this record was altered or was never registered'}), 200
 
     record['verified'] = record['status'] == 'confirmed'
-    record['message'] = ('Record is authentic and unchanged' if record['verified']
-                         else 'Record is registered but not yet mined into a block')
+    if not record['verified']:
+        record['message'] = 'Record is registered but not yet mined into a block'
+    elif record['record_state'] == 'superseded':
+        record['message'] = 'Record is authentic but outdated: the issuer replaced it with a newer version'
+    elif record['record_state'] == 'revoked':
+        record['message'] = 'Record is authentic but was revoked by the issuer'
+    else:
+        record['message'] = 'Record is authentic and unchanged'
     return jsonify(record), 200
 
 @app.route('/records/patient', methods=['POST'])

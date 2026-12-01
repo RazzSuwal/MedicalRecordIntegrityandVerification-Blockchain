@@ -1,0 +1,10 @@
+# MedChain - Medical Record Integrity and Verification
+# Install everything with:  pip install -r requirements.txt
+
+flask>=2.0
+flask-cors>=3.0
+pycryptodome>=3.10
+requests>=2.25
+
+# Only needed to run the tests (pytest -v)
+pytest>=7.0

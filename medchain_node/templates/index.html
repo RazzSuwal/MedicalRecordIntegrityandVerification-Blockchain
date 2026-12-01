@@ -101,17 +101,42 @@
             return type ? type.replace(/_/g, ' ').replace(/\b\w/g, function (c) { return c.toUpperCase(); }) : '';
         }
 
+        var STATE_BADGES = {
+            active: ['badge-success', 'Active'],
+            superseded: ['badge-warning', 'Superseded'],
+            revoked: ['badge-danger', 'Revoked']
+        };
+
+        function stateBadge(state) {
+            var b = STATE_BADGES[state];
+            return b ? '<span class="badge ' + b[0] + '">' + b[1] + '</span>' : '-';
+        }
+
+        // Revoke rows have no state of their own
+        function rowState(tx, superseded, revoked) {
+            if (tx['action'] === 'revoke') { return ''; }
+            if (revoked[tx['record_hash']]) { return 'revoked'; }
+            if (superseded[tx['record_hash']]) { return 'superseded'; }
+            return 'active';
+        }
+
         function formatTime(seconds) {
             var options = { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' };
             return new Date(seconds * 1000).toLocaleString('en-US', options);
         }
 
         function drawTable(selector, rows, columns, ellipsisTargets) {
+            var defs = [{ targets: ellipsisTargets, render: $.fn.dataTable.render.ellipsis(20) }];
+            $.each(columns, function (i, c) {
+                if (c.title === 'State') {
+                    defs.push({ targets: i, render: function (data, type) { return type === 'display' ? stateBadge(data) : data; } });
+                }
+            });
             $(selector).DataTable({
                 destroy: true,
                 data: rows,
                 columns: columns,
-                columnDefs: [{ targets: ellipsisTargets, render: $.fn.dataTable.render.ellipsis(20) }]
+                columnDefs: defs
             });
         }
 
@@ -122,10 +147,19 @@
                 success: function (response) {
                     var rows = [];
                     var count = 1;
+                    var superseded = {};
+                    var revoked = {};
+                    $.each(response['chain'], function (i, block) {
+                        $.each(block['transactions'], function (j, tx) {
+                            if (tx['action'] === 'amend') { superseded[tx['previous_hash']] = true; }
+                            if (tx['action'] === 'revoke') { revoked[tx['record_hash']] = true; }
+                        });
+                    });
                     $.each(response['chain'], function (i, block) {
                         $.each(block['transactions'], function (j, tx) {
                             rows.push([count, tx['patient_public_key'], tx['issuer_public_key'], prettyType(tx['record_type']),
-                                       tx['record_hash'], formatTime(tx['timestamp']), block['block_number']]);
+                                       tx['record_hash'], formatTime(tx['timestamp']), block['block_number'],
+                                       prettyType(tx['action'] || 'issue'), rowState(tx, superseded, revoked)]);
                             count += 1;
                         });
                     });
@@ -133,7 +167,8 @@
                     $('#stat_records').text(rows.length);
                     drawTable('#transactions_table', rows,
                         [{ title: '#' }, { title: 'Patient Public Key' }, { title: 'Issuer Public Key' },
-                         { title: 'Record Type' }, { title: 'Record Hash (SHA-256)' }, { title: 'Issued At' }, { title: 'Block' }],
+                         { title: 'Record Type' }, { title: 'Record Hash (SHA-256)' }, { title: 'Issued At' }, { title: 'Block' },
+                         { title: 'Action' }, { title: 'State' }],
                         [1, 2, 4]);
                 },
                 error: function (xhr) {
@@ -165,12 +200,12 @@
                     var rows = [];
                     $.each(response['transactions'], function (i, tx) {
                         rows.push([i + 1, tx['patient_public_key'], tx['issuer_public_key'], prettyType(tx['record_type']),
-                                   tx['record_hash'], formatTime(tx['timestamp'])]);
+                                   tx['record_hash'], formatTime(tx['timestamp']), prettyType(tx['action'] || 'issue')]);
                     });
                     $('#stat_pending').text(rows.length);
                     drawTable('#unmined_transactions_table', rows,
                         [{ title: '#' }, { title: 'Patient Public Key' }, { title: 'Issuer Public Key' },
-                         { title: 'Record Type' }, { title: 'Record Hash (SHA-256)' }, { title: 'Issued At' }],
+                         { title: 'Record Type' }, { title: 'Record Hash (SHA-256)' }, { title: 'Issued At' }, { title: 'Action' }],
                         [1, 2, 4]);
                 },
                 error: function (xhr) {
